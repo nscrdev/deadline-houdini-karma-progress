@@ -1,0 +1,74 @@
+--- a/Houdini/Houdini.py	2026-06-05 00:27:47.448216600 -0700
++++ b/Houdini/Houdini.py	2026-06-05 00:27:47.485227200 -0700
+@@ -24,6 +24,9 @@
+ class HoudiniPlugin (DeadlinePlugin):
+     completedFrames = 0
+     ropType = ""
++    # SMB-style edit: Karma / USD Render (husk) per-frame progress tracking
++    usdCurrentFrame = 0
++    usdInFrame = False
+     
+     def __init__( self ):
+         import sys
+@@ -76,7 +79,14 @@
+ 
+         # redshift errors if output path does not exist
+         self.AddStdoutHandlerCallback( "Output file locked or path not available for writing. Skipping frame." ).HandleCallback += self.HandleStdoutOutputPathUnavailable
+-        
++
++        # SMB-style edit: Karma / Solaris USD Render (husk) progress handling.
++        # husk prints "  >>> Render <file> (n of m) - WxH ... frame: N" when a frame
++        # starts and "Saved Image: <file>" when it finishes. The "ALF_PROGRESS n%"
++        # lines (handled above) carry the within-frame progress.
++        self.AddStdoutHandlerCallback( ".*>>> Render .*frame:\s*([0-9.]+).*" ).HandleCallback += self.HandleUsdFrameStart
++        self.AddStdoutHandlerCallback( ".*Saved Image:.*" ).HandleCallback += self.HandleUsdFrameComplete
++
+         self.AddPopupHandler( ".*Streaming SIMD Extensions Not Enabled.*", "OK" )
+         
+     def RenderExecutable( self ):
+@@ -439,11 +449,43 @@
+             overallProgress = float(self.GetRegexMatch(1))
+             self.SetProgress(overallProgress)
+             self.SetStatusMessage( "Progress: " + str(overallProgress) + " %" )
+-        
++
++        # SMB-style edit: Karma / Solaris USD Render (husk) within-frame progress.
++        # husk emits "ALF_PROGRESS n%" both within a frame (0..100, while usdInFrame)
++        # and a cumulative value between frames. We only honour it while inside a
++        # frame, and derive the completed-frame count from the frame number in the
++        # "Render ... frame: N" marker so it is robust to multiple render products.
++        elif self.ropType in ("usdrender_rop", "usdrender", "karma"):
++            if self.usdInFrame:
++                frameCount = self.GetEndFrame() - self.GetStartFrame() + 1
++                if frameCount != 0:
++                    framesDone = self.usdCurrentFrame - self.GetStartFrame()
++                    currentFrameProgress = float(self.GetRegexMatch(1))
++                    overallProgress = (float(framesDone) * 100.0 + currentFrameProgress) / float(frameCount)
++                    overallProgress = max(0.0, min(overallProgress, 100.0))
++                    self.SetProgress(overallProgress)
++                    self.SetStatusMessage( "Rendering frame %d (%d of %d) - %d%%" % (self.usdCurrentFrame, framesDone + 1, frameCount, int(currentFrameProgress)) )
++
+     def HandleStdoutFrameComplete(self):
+         if self.ropType in ("ifd", "rop_ifd"):
+             self.completedFrames = self.completedFrames + 1
+-        
++
++    def HandleUsdFrameStart(self):
++        # A new husk frame has started; remember its frame number.
++        self.usdCurrentFrame = int(float(self.GetRegexMatch(1)))
++        self.usdInFrame = True
++
++    def HandleUsdFrameComplete(self):
++        # Frame written to disk. Snap progress to the exact completed-frame count
++        # and stop honouring ALF_PROGRESS until the next frame starts (husk emits a
++        # cumulative ALF_PROGRESS between frames that we want to ignore).
++        self.usdInFrame = False
++        frameCount = self.GetEndFrame() - self.GetStartFrame() + 1
++        if frameCount != 0:
++            framesDone = self.usdCurrentFrame - self.GetStartFrame() + 1
++            overallProgress = max(0.0, min(float(framesDone) * 100.0 / float(frameCount), 100.0))
++            self.SetProgress(overallProgress)
++
+     def HandleStdoutDoneRender(self):
+         self.SetStatusMessage("Finished Render")
+         self.SetProgress(100)

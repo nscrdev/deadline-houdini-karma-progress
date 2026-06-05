@@ -1,0 +1,9 @@
+# Python bytecode (Deadline byte-compiles plugins at load time)
+__pycache__/
+*.pyc
+*.pyo
+
+# OS / editor cruft
+.DS_Store
+Thumbs.db
+*.swp

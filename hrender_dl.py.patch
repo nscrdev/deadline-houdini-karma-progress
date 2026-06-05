@@ -1,0 +1,32 @@
+--- a/Houdini/hrender_dl.py	2026-06-05 00:27:47.547007100 -0700
++++ b/Houdini/hrender_dl.py	2026-06-05 00:27:47.581311300 -0700
+@@ -756,7 +756,28 @@
+                 outputFile = rop.parm( "filename" )
+                 if outputFile is not None:
+                     outputFile.set( output )
+-                    
++
++        elif ropType in ( "usdrender_rop", "usdrender", "karma" ):
++            # SMB-style edit: Karma / Solaris USD Render progress handling.
++            # Enable Alfred-style progress so husk prints "ALF_PROGRESS n%" lines,
++            # and bump verbosity so the per-frame "Render ... frame: N" / "Saved Image:"
++            # markers are printed. Without this husk runs near-silent and Deadline
++            # shows 0% until the task completes.
++            alfredProgress = rop.parm( "alfprogress" )
++            if alfredProgress is not None:
++                alfredProgress.set( 1 )
++                print( "Enabled Alfred style progress" )
++
++            verbosity = rop.parm( "verbose" )
++            if verbosity is not None:
++                verbosity.set( 2 )
++                print( "Set husk verbosity to 2" )
++
++            if output is not None:
++                outputFile = rop.parm( "outputimage" )
++                if outputFile is not None:
++                    outputFile.set( output )
++
+         elif ropType == "Redshift_ROP":
+             redshiftHardSettingsDict = {
+                 "RS_nonBlockingRendering" : 0,
